@@ -13,7 +13,7 @@ class LanguageFactory extends Factory
     public function definition(): array
     {
         return [
-            'code'       => $this->faker->unique()->languageCode(),
+            'code'       => $this->faker->unique()->lexify('x-????'),
             'name'       => $this->faker->unique()->word(),
             'created_at' => Carbon::now(),
             'updated_at' => Carbon::now(),

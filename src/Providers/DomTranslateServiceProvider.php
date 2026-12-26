@@ -2,11 +2,15 @@
 
 namespace Wazza\DomTranslate\Providers;
 
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Support\ServiceProvider as BaseServiceProvider;
 use Illuminate\Support\Facades\Blade;
+use Wazza\DomTranslate\Console\AdminPasswordCommand;
 use Wazza\DomTranslate\Contracts\CloudTranslateInterface;
 use Wazza\DomTranslate\Helpers\TranslateHelper;
 use Wazza\DomTranslate\Controllers\TranslateController;
+use Wazza\DomTranslate\Http\Middleware\SetLocaleMiddleware;
+use Wazza\DomTranslate\Support\AdminAccess;
 
 class DomTranslateServiceProvider extends BaseServiceProvider
 {
@@ -29,6 +33,11 @@ class DomTranslateServiceProvider extends BaseServiceProvider
             $this->dbMigrationsPath() => database_path('migrations')
         ], 'dom-translate-migrations');
 
+        // Publish the views of the translation editor
+        $this->publishes([
+            __DIR__ . '/../../resources/views' => resource_path('views/vendor/dom-translate')
+        ], 'dom-translate-views');
+
         // Load the migrations
         $this->loadMigrationsFrom($this->dbMigrationsPath());
 
@@ -37,14 +46,32 @@ class DomTranslateServiceProvider extends BaseServiceProvider
             $this->loadRoutesFrom(__DIR__ . '/../../routes/web.php');
         }
 
+        // Load the translation editor if enabled in config
+        $this->loadViewsFrom(__DIR__ . '/../../resources/views', 'dom-translate');
+        if ($this->app->make(AdminAccess::class)->enabled()) {
+            $this->loadRoutesFrom(__DIR__ . '/../../routes/admin.php');
+        }
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([AdminPasswordCommand::class]);
+        }
+
         // Register the SetLocale middleware if enabled in config
         if (config('dom_translate.middleware.auto_locale', true)) {
             $router = $this->app['router'];
-            $router->aliasMiddleware('dom-translate.locale', \Wazza\DomTranslate\Http\Middleware\SetLocaleMiddleware::class);
+            $router->aliasMiddleware('dom-translate.locale', SetLocaleMiddleware::class);
 
             // Auto-apply to web middleware group if configured
             if (config('dom_translate.middleware.auto_apply', true)) {
-                $router->pushMiddlewareToGroup('web', \Wazza\DomTranslate\Http\Middleware\SetLocaleMiddleware::class);
+                $router->pushMiddlewareToGroup('web', SetLocaleMiddleware::class);
+
+                // The HTTP kernel overwrites the router's groups with its own whenever it syncs them,
+                // so it needs to know about the middleware as well.
+                $this->callAfterResolving(HttpKernel::class, function ($kernel) {
+                    if (method_exists($kernel, 'getMiddlewareGroups') && isset($kernel->getMiddlewareGroups()['web'])) {
+                        $kernel->appendMiddlewareToGroup('web', SetLocaleMiddleware::class);
+                    }
+                });
             }
         }
     }
@@ -63,8 +90,9 @@ class DomTranslateServiceProvider extends BaseServiceProvider
             'dom_translate'
         );
 
-        // Register the TranslateController as a singleton.
-        $this->app->singleton(TranslateController::class, function () {
+        // Register the TranslateController as a scoped singleton: one instance per request / queued job,
+        // so that its in-memory translations never go stale in long-running processes (Octane, queue workers).
+        $this->app->scoped(TranslateController::class, function () {
             return new TranslateController();
         });
 
@@ -87,7 +115,7 @@ class DomTranslateServiceProvider extends BaseServiceProvider
         // ---------------
         // Register the @transl8 directive for specific translation according to the config setup
         Blade::directive('transl8', function ($string) {
-            return "<?= app(" . TranslateController::class . "::class)->phrase({$string}); ?>";
+            return "<?= app(\\" . TranslateController::class . "::class)->translate({$string}); ?>";
         });
 
         // ---------------
@@ -109,7 +137,7 @@ class DomTranslateServiceProvider extends BaseServiceProvider
             'zhcn' => 'zh-CN', // Chinese Simplified
             'zhtw' => 'zh-TW', // Chinese Traditional
             'af', // Afrikaans
-            'ar' => 'ar-SA', // Arabic
+            'ar', // Arabic
             // ... Add more languages as needed
         ];
 
@@ -118,7 +146,7 @@ class DomTranslateServiceProvider extends BaseServiceProvider
             // Handle array values like 'zhcn' => 'zh-CN'
             $directive = is_string($alias) ? $alias : $langCode;
             Blade::directive("transl8{$directive}", function ($string) use ($langCode) {
-                return "<?= app(" . TranslateController::class . "::class)->translate({$string}, '{$langCode}', 'en'); ?>";
+                return "<?= app(\\" . TranslateController::class . "::class)->translate({$string}, '{$langCode}', 'en'); ?>";
             });
         }
     }

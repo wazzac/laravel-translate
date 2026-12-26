@@ -32,6 +32,15 @@ class Translation extends Model
     ];
 
     /**
+     * The attributes that should be cast.
+     *
+     * @var array<string, string>
+     */
+    protected $casts = [
+        'edited_at' => 'datetime',
+    ];
+
+    /**
      * The Language for the given Translation.
      */
     public function language(): BelongsTo

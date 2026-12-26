@@ -18,7 +18,7 @@ return [
     // `indicator`: Log indicator used to locate specific items in the log file.
     // ------------------------------------------------------------
     'logging' => [
-        'level' => env('DOM_TRANSLATE_LOG_LEVEL', 3),
+        'level' => env('DOM_TRANSLATE_LOG_LEVEL', 1),
         'indicator' => env('DOM_TRANSLATE_LOG_INDICATOR', 'dom-translate'),
     ],
 
@@ -42,7 +42,16 @@ return [
         // ... add more providers here
     ],
 
+    // Timeouts (in seconds) of the API requests. Without these, a provider outage would hang your page renders.
+    // ------------------------------------------------------------
+    'http' => [
+        'timeout' => env('DOM_TRANSLATE_HTTP_TIMEOUT', 10),
+        'connect_timeout' => env('DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT', 5),
+    ],
+
     // Below details will be used to hash a given phrase for quick loading (via index)
+    // IMPORTANT: Do not change these once translations are stored. Existing phrases would no longer be found,
+    // and everything would be translated (and billed) again. `algo` must be supported by hash_hmac().
     // ------------------------------------------------------------
     'hash' => [
         'salt' => env('DOM_TRANSLATE_HASH_SALT', 'DzBQ2DxKhNaF'),
@@ -76,5 +85,34 @@ return [
     'middleware' => [
         'auto_locale' => env('DOM_TRANSLATE_MIDDLEWARE_ENABLED', true), // enable/disable SetLocaleMiddleware
         'auto_apply' => env('DOM_TRANSLATE_MIDDLEWARE_AUTO_APPLY', true), // automatically apply to 'web' middleware group
-    ]
+    ],
+
+    // Translation editor: a page where selected people can search for translations and correct them.
+    // Anything that is missing, empty or misspelled here denies access.
+    // ------------------------------------------------------------
+    'admin' => [
+        'enabled' => env('DOM_TRANSLATE_ADMIN_ENABLED', false),
+        'path' => env('DOM_TRANSLATE_ADMIN_PATH', 'translations-admin'),
+
+        // Who has access? Only the settings of the selected mode are used.
+        // `users`: the logged in users that are listed below
+        // `gate`: the logged in users that pass the Laravel gate / permission below
+        // `password`: anyone with the username and password below (for sites without user accounts)
+        'access' => env('DOM_TRANSLATE_ADMIN_ACCESS', 'users'),
+
+        // `users` and `gate`: the auth guard to use (null = the default guard of the site).
+        // Set this if your site has separate logins, i.e. for customers and staff: their ids overlap!
+        'guard' => env('DOM_TRANSLATE_ADMIN_GUARD', null),
+
+        // `users`: comma separated lists (or arrays). Ids are the safest choice; emails must be verified.
+        'user_ids' => env('DOM_TRANSLATE_ADMIN_USER_IDS', ''),
+        'user_emails' => env('DOM_TRANSLATE_ADMIN_USER_EMAILS', ''),
+
+        // `gate`: name of the gate or permission
+        'gate' => env('DOM_TRANSLATE_ADMIN_GATE', 'manage-translations'),
+
+        // `password`: generate these with `php artisan dom-translate:admin-password`
+        'username' => env('DOM_TRANSLATE_ADMIN_USERNAME', null),
+        'password_hash' => env('DOM_TRANSLATE_ADMIN_PASSWORD_HASH', null),
+    ],
 ];

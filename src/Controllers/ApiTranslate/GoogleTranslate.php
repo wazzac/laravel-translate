@@ -11,11 +11,14 @@ class GoogleTranslate implements CloudTranslateInterface
 {
     protected array $defaultProvider;
 
+    protected Client $client;
+
     /**
      * Constructor to set the config file.
      */
-    public function __construct()
+    public function __construct(?Client $client = null)
     {
+        $this->client = $client ?? new Client();
         $this->defaultProvider = config('dom_translate.api.google');
     }
 
@@ -31,15 +34,22 @@ class GoogleTranslate implements CloudTranslateInterface
     {
         LogController::log('notice', 2, '[Google] Translate API request initiated.');
 
-        $client = new Client(['http_errors' => false]);
+        if (empty($this->defaultProvider['key'])) {
+            throw new Exception('[Google] No API key is configured.');
+        }
 
-        $response = $client->request(
+        $response = $this->client->request(
             $this->defaultProvider['action'],
-            $this->defaultProvider['endpoint'] . '?key=' . $this->defaultProvider['key'],
+            $this->defaultProvider['endpoint'],
             [
+                'http_errors'     => false,
+                'timeout'         => (float) config('dom_translate.http.timeout', 10),
+                'connect_timeout' => (float) config('dom_translate.http.connect_timeout', 5),
                 'headers' => [
-                    'Accept'       => 'application/json',
-                    'Content-Type' => 'application/json',
+                    'Accept'         => 'application/json',
+                    'Content-Type'   => 'application/json',
+                    // sent as a header, because the URL ends up in exception messages and thus in the logs
+                    'X-goog-api-key' => $this->defaultProvider['key'],
                 ],
                 'json' => [
                     'target' => $langdest,
@@ -50,7 +60,7 @@ class GoogleTranslate implements CloudTranslateInterface
         );
 
         if ($response->getStatusCode() !== 200) {
-            throw new Exception($response->getReasonPhrase() ?: 'Unknown Google API error');
+            throw new Exception('[Google] API error: ' . $response->getStatusCode() . ' ' . $response->getReasonPhrase());
         }
 
         $responseBody = json_decode((string) $response->getBody(), true);
