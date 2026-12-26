@@ -15,13 +15,29 @@ use Exception;
  */
 class BingTranslate implements CloudTranslateInterface
 {
+    /**
+     * The domt_languages table holds Google's language codes. These are the ones that Azure names differently.
+     * @see https://learn.microsoft.com/en-us/azure/ai-services/translator/language-support
+     */
+    private const LANGUAGE_CODES = [
+        'zh-CN' => 'zh-Hans',
+        'zh-TW' => 'zh-Hant',
+        'iw'    => 'he',
+        'tl'    => 'fil',
+        'no'    => 'nb',
+        'sr'    => 'sr-Cyrl',
+    ];
+
     protected array $defaultProvider;
+
+    protected Client $client;
 
     /**
      * Constructor to set the config file.
      */
-    public function __construct()
+    public function __construct(?Client $client = null)
     {
+        $this->client = $client ?? new Client();
         $this->defaultProvider = config('dom_translate.api.bing');
     }
 
@@ -37,7 +53,10 @@ class BingTranslate implements CloudTranslateInterface
     {
         LogController::log('notice', 2, '[Bing] Translate API request initiated.');
 
-        $client = new Client(['http_errors' => false]);
+        if (empty($this->defaultProvider['key'])) {
+            throw new Exception('[Bing] No API key is configured.');
+        }
+
         $headers = [
             'Ocp-Apim-Subscription-Key' => $this->defaultProvider['key'],
             'Content-Type'              => 'application/json',
@@ -48,14 +67,17 @@ class BingTranslate implements CloudTranslateInterface
             $headers['Ocp-Apim-Subscription-Region'] = $this->defaultProvider['region'];
         }
 
-        $response = $client->request(
+        $response = $this->client->request(
             $this->defaultProvider['action'],
             $this->defaultProvider['endpoint'],
             [
+                'http_errors'     => false,
+                'timeout'         => (float) config('dom_translate.http.timeout', 10),
+                'connect_timeout' => (float) config('dom_translate.http.connect_timeout', 5),
                 'query' => [
                     'api-version' => '3.0',
-                    'from'        => $langsrc,
-                    'to'          => $langdest,
+                    'from'        => self::LANGUAGE_CODES[$langsrc] ?? $langsrc,
+                    'to'          => self::LANGUAGE_CODES[$langdest] ?? $langdest,
                 ],
                 'headers' => $headers,
                 'json' => [
@@ -65,7 +87,7 @@ class BingTranslate implements CloudTranslateInterface
         );
 
         if ($response->getStatusCode() !== 200) {
-            throw new Exception('[Bing] API error: ' . ($response->getReasonPhrase() ?: 'Unknown error'));
+            throw new Exception('[Bing] API error: ' . $response->getStatusCode() . ' ' . $response->getReasonPhrase());
         }
 
         $responseBody = json_decode((string) $response->getBody(), true);

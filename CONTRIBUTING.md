@@ -2,7 +2,7 @@
 
 Thank you for considering to contribute to `domTranslate` 💖
 
-We are always open for code improvements, suggestion and especially additional translation classes. The current release only support Google Translate (in `src\Controllers\ApiTranslate\`), but feel free to Fork and contribute accordingly.
+We are always open for code improvements, suggestion and especially additional translation classes. The current release supports Google Translate and Bing / Azure Translator (in `src\Controllers\ApiTranslate\`), but feel free to Fork and contribute accordingly.
 
 Please note that this project is released with a [Code of Conduct](https://github.com/wazzac/domTranslate/blob/main/CODE_OF_CONDUCT.md). By participating you agree to abide by its terms.
 

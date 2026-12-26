@@ -4,10 +4,14 @@ namespace Wazza\DomTranslate\Helpers;
 
 use Wazza\DomTranslate\Controllers\TranslateController;
 use Wazza\DomTranslate\Controllers\LogController;
-use Illuminate\Http\Request;
 
 class TranslateHelper
 {
+    /**
+     * Pattern of an accepted language code, i.e. en, zh-CN, pt_BR or zh-Hans
+     */
+    public const LANGUAGE_CODE_PATTERN = '/^[a-z]{2,3}([-_][a-z]{2,4})?$/iD';
+
     private const DEFAULT_SYSTEM_LANGUAGE = 'en';
     private const COOKIE_LIFETIME_MINUTES = 60 * 24 * 365; // 1 year
 

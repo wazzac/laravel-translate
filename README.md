@@ -1,7 +1,7 @@
 <p align="center">
     <a href="https://github.com/wazzac/laravel-translate/releases"><img alt="Version" src="https://img.shields.io/github/v/tag/wazzac/laravel-translate?label=version&sort=semver"></a>
     <a href="https://github.com/wazzac/laravel-translate/actions"><img alt="Tests" src="https://img.shields.io/badge/tests-passing-brightgreen"></a>
-    <img alt="Laravel" src="https://img.shields.io/badge/Laravel-12.x-red?logo=laravel">
+    <img alt="Laravel" src="https://img.shields.io/badge/Laravel-12.x%20%7C%2013.x-red?logo=laravel">
     <img alt="PHP" src="https://img.shields.io/badge/PHP-8.2%2B-blue?logo=php">
     <a href="https://github.com/wazzac/laravel-translate/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/wazzac/laravel-translate"></a>
     <a href="https://github.com/wazzac/laravel-translate/issues"><img alt="Issues" src="https://img.shields.io/github/issues/wazzac/laravel-translate"></a>
@@ -30,6 +30,7 @@ _Write your Blade templates in English, serve every visitor in their own languag
 - [Language Preference API Routes](#language-preference-api-routes)
 - [SetLocale Middleware](#setlocale-middleware)
 - [Using the Helper Directly](#using-the-helper-directly)
+- [Upgrading to v2.6](#upgrading-to-v26)
 - [Upgrading to v2.5](#upgrading-to-v25)
 - [Troubleshooting](#troubleshooting)
 - [Contributing](#contributing)
@@ -41,10 +42,12 @@ _Write your Blade templates in English, serve every visitor in their own languag
 Three database tables (`domt_languages`, `domt_phrases`, `domt_translations`) power a three-level cache:
 
 1. **Session** _(fastest)_ — if `DOM_TRANSLATE_USE_SESSION=true`, translations are stored in the user's session after the first retrieval.
-2. **Database** _(fast)_ — if `DOM_TRANSLATE_USE_DATABASE=true` _(default)_, translations are stored and retrieved from the DB. Each phrase is hashed (SHA-256 HMAC) and stored in an indexed column for sub-millisecond lookups.
+2. **Database** _(fast)_ — if `DOM_TRANSLATE_USE_DATABASE=true` _(default)_, translations are stored and retrieved from the DB. Each phrase is hashed (SHA-256 HMAC) and stored in an indexed column for fast lookups, and fetched with a single query.
 3. **Cloud API** _(fallback)_ — only when no cached translation exists. The result is immediately stored in the DB (and session) to prevent future API calls.
 
-> Laravel caches compiled Blade views, so unchanged pages make zero database or API calls after the first render.
+> Within a single request, a repeated phrase is only looked up once. Each _different_ phrase on a page takes one session or database lookup per request; the cloud API is only called the first time a phrase is seen in a language.
+>
+> No lookup is made at all when the source and destination language are the same.
 
 ---
 
@@ -53,8 +56,8 @@ Three database tables (`domt_languages`, `domt_phrases`, `domt_translations`) po
 | Requirement | Version |
 |---|---|
 | PHP | **^8.2** |
-| Laravel | **^12.0** |
-| GuzzleHTTP | `^7.8` (auto-installed) |
+| Laravel | **^12.0 \|\| ^13.0** (Laravel 13 requires PHP 8.3+) |
+| GuzzleHTTP | `^7.8 \|\| ^8.0` (auto-installed) |
 | Cloud API key | Google _or_ Bing (at least one) |
 
 ---
@@ -105,6 +108,9 @@ DOM_TRANSLATE_USE_DATABASE=true         # Cache translations in the database (re
 DOM_TRANSLATE_PROVIDER=google           # 'google' or 'bing'
 DOM_TRANSLATE_GOOGLE_KEY=               # Google Cloud Translation API v2 key
 DOM_TRANSLATE_BING_KEY=                 # Azure Cognitive Services subscription key
+DOM_TRANSLATE_BING_REGION=              # Azure region (required for regional/multi-service resources)
+DOM_TRANSLATE_HTTP_TIMEOUT=10           # Max. seconds an API request may take
+DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT=5    # Max. seconds to wait for the API connection
 
 # Languages
 DOM_TRANSLATE_LANG_SRC=en              # Default source language (ISO 639-1)
@@ -131,7 +137,9 @@ DOM_TRANSLATE_MIDDLEWARE_ENABLED=true
 DOM_TRANSLATE_MIDDLEWARE_AUTO_APPLY=true
 ```
 
-> **Security note:** Change `DOM_TRANSLATE_HASH_SALT` to a unique value per application. Do not reuse the default across projects.
+> **Important:** Choose `DOM_TRANSLATE_HASH_SALT` (a unique value per application) and `DOM_TRANSLATE_HASH_ALGO` _before_ you store your first translation, and leave them alone after that. Changing either one means that existing phrases are no longer found, so everything is translated and billed again.
+
+> **Which hash algorithm?** Keep `sha256`. Hashing a phrase takes about a microsecond or less with any algorithm, which is negligible next to the database query that follows. On modern CPUs SHA-256 is often as fast as, or faster than, SHA-1. Non-cryptographic algorithms such as `xxh128` are not supported by PHP's `hash_hmac()` and will throw an error.
 
 ---
 
@@ -170,7 +178,10 @@ curl -X POST \
    ```env
    DOM_TRANSLATE_PROVIDER=bing
    DOM_TRANSLATE_BING_KEY=your_azure_key_here
+   DOM_TRANSLATE_BING_REGION=westeurope   # only for regional/multi-service resources
    ```
+
+The language codes in `domt_languages` are Google's. Those that Azure names differently (`zh-CN`, `zh-TW`, `iw`, `tl`, `no`, `sr`) are converted automatically.
 
 **Free tier:** 2,000,000 characters/month (F0 tier).
 
@@ -192,6 +203,8 @@ The primary directive. Translates a phrase to the destination language.
 {{-- Specify both source and destination --}}
 <p>@transl8("Wie weet waar Willem Wouter woon?", "en", "af")</p>
 ```
+
+> **Output is not escaped.** The directives print the translation as-is, so that phrases may contain HTML. Never pass user input to them.
 
 ### Language-Specific Shortcuts
 
@@ -217,7 +230,7 @@ Pre-registered directives for common languages:
 use Wazza\DomTranslate\Controllers\TranslateController;
 
 Blade::directive('transl8ja', function ($string) {
-    return "<?= app(" . TranslateController::class . "::class)->translate({$string}, 'ja', 'en'); ?>";
+    return "<?= app(\\" . TranslateController::class . "::class)->translate({$string}, 'ja', 'en'); ?>";
 });
 ```
 
@@ -362,7 +375,7 @@ class LanguageController extends Controller
 {
     public function set(Request $request)
     {
-        $request->validate(['language' => 'required|string|min:2|max:5']);
+        $request->validate(['language' => ['required', 'string', 'regex:' . TranslateHelper::LANGUAGE_CODE_PATTERN]]);
         return TranslateHelper::setLanguage($request->input('language'));
     }
 
@@ -424,6 +437,24 @@ $lang = TranslateHelper::currentDefinedLanguageCode();
 // Set language preference (returns JsonResponse with cookie)
 return TranslateHelper::setLanguage('de');
 ```
+
+---
+
+## Upgrading to v2.6
+
+There are no migrations or config changes to make, and existing translations are kept. After updating, clear the compiled views so that the corrected directives are used:
+
+```bash
+php artisan view:clear
+```
+
+Some output may change, because of bugs that were fixed:
+
+1. **`@transl8("phrase", "de")` now translates to German.** The language arguments were ignored, and `DOM_TRANSLATE_LANG_DEST` was always used.
+2. **`@transl8("Hello, world")` now works.** Phrases with a comma were cut off at the first comma.
+3. **Phrases that start or end with a quote keep it**, i.e. `She said "yes"`. These particular phrases are translated once more, as their hash changes.
+4. **The default log level is now 1** instead of 3, if you have neither published the config nor set `DOM_TRANSLATE_LOG_LEVEL`. Successful lookups are only logged from level 2.
+5. **`SetLocaleMiddleware` now also runs in your HTTP tests**, as it already did in production. Tests that rely on the locale may need `DOM_TRANSLATE_LANG_DEST` or `DOM_TRANSLATE_MIDDLEWARE_AUTO_APPLY=false` in `phpunit.xml`.
 
 ---
 

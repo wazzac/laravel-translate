@@ -26,6 +26,11 @@ class SetLocaleMiddleware
         // Get the user's preferred language using the package's helper
         $language = TranslateHelper::currentDefinedLanguageCode();
 
+        // Laravel's translator throws an exception on malformed locales; ignore those
+        if (!preg_match(TranslateHelper::LANGUAGE_CODE_PATTERN, $language)) {
+            return $next($request);
+        }
+
         // Set the application locale for Laravel's built-in localization
         app()->setLocale($language);
 

@@ -18,7 +18,7 @@ return [
     // `indicator`: Log indicator used to locate specific items in the log file.
     // ------------------------------------------------------------
     'logging' => [
-        'level' => env('DOM_TRANSLATE_LOG_LEVEL', 3),
+        'level' => env('DOM_TRANSLATE_LOG_LEVEL', 1),
         'indicator' => env('DOM_TRANSLATE_LOG_INDICATOR', 'dom-translate'),
     ],
 
@@ -42,7 +42,16 @@ return [
         // ... add more providers here
     ],
 
+    // Timeouts (in seconds) of the API requests. Without these, a provider outage would hang your page renders.
+    // ------------------------------------------------------------
+    'http' => [
+        'timeout' => env('DOM_TRANSLATE_HTTP_TIMEOUT', 10),
+        'connect_timeout' => env('DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT', 5),
+    ],
+
     // Below details will be used to hash a given phrase for quick loading (via index)
+    // IMPORTANT: Do not change these once translations are stored. Existing phrases would no longer be found,
+    // and everything would be translated (and billed) again. `algo` must be supported by hash_hmac().
     // ------------------------------------------------------------
     'hash' => [
         'salt' => env('DOM_TRANSLATE_HASH_SALT', 'DzBQ2DxKhNaF'),

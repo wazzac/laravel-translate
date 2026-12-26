@@ -5,14 +5,21 @@ namespace Wazza\DomTranslate\Helpers;
 class PhraseHelper
 {
     /**
-     * Sanitise a given Phrase, removing any single of double quotes.
+     * Sanitise a given Phrase, removing the pair of single or double quotes that wraps it (if any).
+     * Quotes that belong to the phrase itself are kept, i.e. She said "yes"
      *
      * @param string|null $string
      * @return string
      */
     public static function sanitise(?string $string): string
     {
-        return trim((string) $string, '\'"');
+        $string = (string) $string;
+
+        if (strlen($string) >= 2 && in_array($string[0], ['"', "'"], true) && $string[-1] === $string[0]) {
+            return substr($string, 1, -1);
+        }
+
+        return $string;
     }
 
     /**
@@ -25,11 +32,14 @@ class PhraseHelper
      */
     public static function splitTranslateArgs(string $string): array
     {
-        return str_getcsv($string, ",", substr($string, 0, 1) == '"' ? "\"" : "'");
+        return str_getcsv($string, ",", substr($string, 0, 1) == '"' ? "\"" : "'", "\\");
     }
 
     /**
      * Hash a given Phrase
+     *
+     * Important: the stored hashes depend on the configured algo and salt. Changing either one
+     * means that no existing phrase will be found, and that everything is translated again.
      *
      * @param string $string
      * @return string
@@ -46,22 +56,39 @@ class PhraseHelper
     /**
      * Return the correctly defined Destination Language Code
      *
-     * @param string $destCode
+     * @param string|null $destCode
      * @return string
      */
     public static function prepDestLanguage(?string $destCode = null): string
     {
-        return trim(strtolower(!empty($destCode) ? $destCode : config('dom_translate.language.dest')));
+        return self::normaliseLanguageCode(!empty($destCode) ? $destCode : config('dom_translate.language.dest'));
     }
 
     /**
      * Return the correctly defined Source Language Code
      *
-     * @param string $srcCode
+     * @param string|null $srcCode
      * @return string
      */
     public static function prepSrcLanguage(?string $srcCode = null): string
     {
-        return trim(strtolower(!empty($srcCode) ? $srcCode : config('dom_translate.language.src')));
+        return self::normaliseLanguageCode(!empty($srcCode) ? $srcCode : config('dom_translate.language.src'));
+    }
+
+    /**
+     * Normalise a Language Code to its conventional casing, i.e. EN => en, zh-cn => zh-CN, zh_hans => zh-Hans
+     *
+     * @param string|null $code
+     * @return string
+     */
+    public static function normaliseLanguageCode(?string $code): string
+    {
+        $parts = explode('-', str_replace('_', '-', strtolower(trim((string) $code))));
+
+        foreach (array_slice($parts, 1, null, true) as $i => $part) {
+            $parts[$i] = strlen($part) === 4 ? ucfirst($part) : strtoupper($part);
+        }
+
+        return implode('-', $parts);
     }
 }

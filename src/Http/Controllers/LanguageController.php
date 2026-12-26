@@ -18,7 +18,7 @@ class LanguageController extends Controller
     public function setLanguage(Request $request): JsonResponse
     {
         $request->validate([
-            'language' => 'required|string|min:2|max:5'
+            'language' => ['required', 'string', 'regex:' . TranslateHelper::LANGUAGE_CODE_PATTERN],
         ]);
 
         $langCode = $request->input('language');

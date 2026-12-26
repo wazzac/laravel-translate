@@ -1,5 +1,37 @@
 # Release Notes
 
+## v2.6.0 `unreleased`
+
+### Added
+- **Laravel 13 and Guzzle 8 support**, next to Laravel 12 and Guzzle 7.
+- **API timeouts:** `DOM_TRANSLATE_HTTP_TIMEOUT` (10s) and `DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT` (5s). Requests had no timeout, so a provider outage could hang page renders.
+- **Tests** for the full translation flow, all Blade directives and both API providers. None of them need an API key.
+
+### Changed
+- **Faster lookups:** a stored translation is found with one join on the phrase hash, instead of nested `EXISTS` subqueries. Phrases that are repeated within a request are only looked up once.
+- **`TranslateController` is a scoped binding** (was: singleton), so its in-memory translations do not go stale in Octane or queue workers.
+- **Default log level is 1** (was: 3). Successful lookups are now logged from level 2.
+- **Composer packages updated.** This resolves all known security advisories in the locked (development) dependencies.
+
+### Fixed
+- **`@transl8` ignored its language arguments** and always used the default languages.
+- **`@transl8` cut phrases off at the first comma.**
+- **`@transl8ar` never worked with the database enabled:** it used `ar-SA`, which is not in `domt_languages`.
+- **`@transl8zhcn` / `@transl8zhtw` failed on case-sensitive databases** (PostgreSQL, SQLite), as language codes were lowercased.
+- **Repeated API charges:** the API was called on every render if the language is not in `domt_languages`, or if the source and destination language are the same. It is no longer called in these cases.
+- **Quotes at the start or end of a phrase were removed**, even if they did not wrap the whole phrase.
+- **Bing:** language codes that Azure names differently (Chinese, Hebrew, Filipino, Norwegian, Serbian) are now converted.
+- **`DOM_TRANSLATE_USE_DATABASE=1` (or `on`) silently disabled the database.** The same applied to `DOM_TRANSLATE_USE_SESSION`.
+- **Server error on a stored translation without a value.**
+- **`SetLocaleMiddleware` was lost** if the HTTP kernel synced its middleware groups after the package booted, such as in HTTP tests.
+- **PHP 8.4 deprecation** of `str_getcsv()` without an escape argument.
+
+### Security
+- **Google API key is sent as a header** instead of in the URL, which ended up in the logs when a connection failed.
+- **`set-language` validates the format of the language code.** A value such as `a/b` was stored, and then caused a server error on every later request of that visitor. Codes such as `zh-Hans` are now accepted.
+
+---
+
 ## v2.5.0 `2026-05-22`
 
 ### Added

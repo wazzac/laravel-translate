@@ -71,4 +71,37 @@ class LanguageControllerTest extends TestCase
         $language = $response->json('language');
         $this->assertNotEmpty($language);
     }
+
+    #[Test]
+    public function it_accepts_regional_codes_and_rejects_malformed_ones()
+    {
+        foreach (['fr', 'zh-CN', 'pt_BR', 'zh-Hans'] as $code) {
+            $this->postJson('/api/translate/set-language', ['language' => $code])->assertStatus(200);
+        }
+
+        // Laravel's translator throws on locales that contain a slash, which would break every later request
+        foreach (['a/b', '../x', 'e n', '12'] as $code) {
+            $this->postJson('/api/translate/set-language', ['language' => $code])
+                 ->assertStatus(422)
+                 ->assertJsonValidationErrors(['language']);
+        }
+    }
+
+    #[Test]
+    public function a_malformed_stored_language_does_not_break_requests()
+    {
+        $this->withSession(['app_language_code' => 'a/b'])
+             ->getJson('/api/translate/get-language')
+             ->assertStatus(200);
+    }
+
+    #[Test]
+    public function the_locale_middleware_is_applied_to_web_routes()
+    {
+        $this->withSession(['app_language_code' => 'de'])
+             ->getJson('/api/translate/get-language')
+             ->assertStatus(200);
+
+        $this->assertSame('de', app()->getLocale());
+    }
 }
