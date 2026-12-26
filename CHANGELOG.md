@@ -1,6 +1,6 @@
 # Release Notes
 
-## v2.6.0 `unreleased`
+## v2.6.0 `2026-12-26`
 
 ### Added
 - **Translation editor:** a page to search for translations, correct them, and restore the automatic ones. Disabled by default. Access is limited to listed users, a Laravel gate, or a username and password. See the README.
