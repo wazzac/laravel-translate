@@ -3,11 +3,14 @@
 ## v2.6.0 `unreleased`
 
 ### Added
+- **Translation editor:** a page to search for translations, correct them, and restore the automatic ones. Disabled by default. Access is limited to listed users, a Laravel gate, or a username and password. See the README.
+- **`dom-translate:admin-password` command** to generate the settings of the password login.
 - **Laravel 13 and Guzzle 8 support**, next to Laravel 12 and Guzzle 7.
 - **API timeouts:** `DOM_TRANSLATE_HTTP_TIMEOUT` (10s) and `DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT` (5s). Requests had no timeout, so a provider outage could hang page renders.
 - **Tests** for the full translation flow, all Blade directives and both API providers. None of them need an API key.
 
 ### Changed
+- **New migration (`php artisan migrate`):** merges duplicate phrases and translations, adds unique indexes, and adds the columns for the editor to `domt_translations`.
 - **Faster lookups:** a stored translation is found with one join on the phrase hash, instead of nested `EXISTS` subqueries. Phrases that are repeated within a request are only looked up once.
 - **`TranslateController` is a scoped binding** (was: singleton), so its in-memory translations do not go stale in Octane or queue workers.
 - **Default log level is 1** (was: 3). Successful lookups are now logged from level 2.
@@ -22,6 +25,7 @@
 - **Quotes at the start or end of a phrase were removed**, even if they did not wrap the whole phrase.
 - **Bing:** language codes that Azure names differently (Chinese, Hebrew, Filipino, Norwegian, Serbian) are now converted.
 - **`DOM_TRANSLATE_USE_DATABASE=1` (or `on`) silently disabled the database.** The same applied to `DOM_TRANSLATE_USE_SESSION`.
+- **Simultaneous requests could store a phrase or translation twice.**
 - **Server error on a stored translation without a value.**
 - **`SetLocaleMiddleware` was lost** if the HTTP kernel synced its middleware groups after the package booted, such as in HTTP tests.
 - **PHP 8.4 deprecation** of `str_getcsv()` without an escape argument.

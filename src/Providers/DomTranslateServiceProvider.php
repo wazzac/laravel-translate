@@ -5,10 +5,12 @@ namespace Wazza\DomTranslate\Providers;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Support\ServiceProvider as BaseServiceProvider;
 use Illuminate\Support\Facades\Blade;
+use Wazza\DomTranslate\Console\AdminPasswordCommand;
 use Wazza\DomTranslate\Contracts\CloudTranslateInterface;
 use Wazza\DomTranslate\Helpers\TranslateHelper;
 use Wazza\DomTranslate\Controllers\TranslateController;
 use Wazza\DomTranslate\Http\Middleware\SetLocaleMiddleware;
+use Wazza\DomTranslate\Support\AdminAccess;
 
 class DomTranslateServiceProvider extends BaseServiceProvider
 {
@@ -31,12 +33,27 @@ class DomTranslateServiceProvider extends BaseServiceProvider
             $this->dbMigrationsPath() => database_path('migrations')
         ], 'dom-translate-migrations');
 
+        // Publish the views of the translation editor
+        $this->publishes([
+            __DIR__ . '/../../resources/views' => resource_path('views/vendor/dom-translate')
+        ], 'dom-translate-views');
+
         // Load the migrations
         $this->loadMigrationsFrom($this->dbMigrationsPath());
 
         // Load routes if enabled in config
         if (config('dom_translate.routes.enabled', true)) {
             $this->loadRoutesFrom(__DIR__ . '/../../routes/web.php');
+        }
+
+        // Load the translation editor if enabled in config
+        $this->loadViewsFrom(__DIR__ . '/../../resources/views', 'dom-translate');
+        if ($this->app->make(AdminAccess::class)->enabled()) {
+            $this->loadRoutesFrom(__DIR__ . '/../../routes/admin.php');
+        }
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([AdminPasswordCommand::class]);
         }
 
         // Register the SetLocale middleware if enabled in config

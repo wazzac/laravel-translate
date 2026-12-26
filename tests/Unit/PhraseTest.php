@@ -13,6 +13,15 @@ class PhraseTest extends TestCase
         parent::setUp();
     }
 
+    /** A phrase has one translation per language; ids start at 10 to stay clear of those used in the tests. */
+    private function translationsInDifferentLanguages(int $count)
+    {
+        return Translation::factory()
+            ->count($count)
+            ->sequence(fn ($sequence) => ['language_id' => 10 + $sequence->index])
+            ->create();
+    }
+
     public function testAssociateTranslationToPhrase()
     {
         /**
@@ -44,7 +53,7 @@ class PhraseTest extends TestCase
         $phrase = Phrase::factory()->create();
         $translationOne = Translation::factory()->create(['language_id' => 4]);
         $translationTwo = Translation::factory()->create(['language_id' => 5]);
-        $translationMultiple = Translation::factory()->count(3)->create();
+        $translationMultiple = $this->translationsInDifferentLanguages(3);
 
         // when
         $phrase->addTranslation($translationOne);
@@ -59,10 +68,10 @@ class PhraseTest extends TestCase
     {
         // given
         $phrase = Phrase::factory()->create();
-        $translationOne = Translation::factory()->create();
-        $translationTwo = Translation::factory()->create();
-        $translationThree = Translation::factory()->create();
-        $translationMany = Translation::factory()->count(5)->create();
+        $translationOne = Translation::factory()->create(['language_id' => 2]);
+        $translationTwo = Translation::factory()->create(['language_id' => 3]);
+        $translationThree = Translation::factory()->create(['language_id' => 4]);
+        $translationMany = $this->translationsInDifferentLanguages(5);
 
         // when
         $phrase->addTranslation($translationOne);
@@ -84,7 +93,7 @@ class PhraseTest extends TestCase
     {
         // given
         $phrase = Phrase::factory()->create();
-        $translations = Translation::factory()->count(5)->create();
+        $translations = $this->translationsInDifferentLanguages(5);
 
         // when
         $phrase->addTranslations($translations);

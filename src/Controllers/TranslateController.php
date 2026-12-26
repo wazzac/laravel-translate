@@ -7,6 +7,7 @@ use Wazza\DomTranslate\Contracts\CloudTranslateInterface;
 use Wazza\DomTranslate\Helpers\PhraseHelper;
 use Wazza\DomTranslate\Language;
 use Wazza\DomTranslate\Phrase;
+use Wazza\DomTranslate\Support\SessionCache;
 use Wazza\DomTranslate\Translation;
 use Exception;
 
@@ -26,6 +27,13 @@ class TranslateController extends BaseController
      * @var array<string, int|null>
      */
     private array $languageIds = [];
+
+    private SessionCache $session;
+
+    public function __construct()
+    {
+        $this->session = new SessionCache();
+    }
 
     /**
      * Translate from a single string that holds all the arguments.
@@ -80,9 +88,9 @@ class TranslateController extends BaseController
             $useDatabase = $this->enabled('use_database', true);
 
             // (2) session
-            if ($useSession && session()->has($key)) {
+            if ($useSession && ($cached = $this->session->get($key)) !== null) {
                 LogController::log('notice', 2, 'Translation located in Session.');
-                return $this->resolved[$key] = session()->get($key);
+                return $this->resolved[$key] = $cached;
             }
 
             // (3) database
@@ -102,12 +110,12 @@ class TranslateController extends BaseController
                 $translated = App::make(CloudTranslateInterface::class)->cloudTranslate($srcPhrase, $destCode, $srcCode);
 
                 if ($useDatabase) {
-                    $this->storeTranslation($srcHash, $srcPhrase, $srcId, $destId, $translated);
+                    $translated = $this->storeTranslation($srcHash, $srcPhrase, $srcId, $destId, $translated);
                 }
             }
 
             if ($useSession) {
-                session()->put($key, $translated);
+                $this->session->put($key, $translated);
             }
 
             return $this->resolved[$key] = $translated;
@@ -170,25 +178,28 @@ class TranslateController extends BaseController
 
     /**
      * Store a new translation, together with its phrase if that does not exist yet.
+     *
+     * @return string the stored translation
      */
-    private function storeTranslation(string $hash, string $srcPhrase, int $srcId, int $destId, string $translated): void
+    private function storeTranslation(string $hash, string $srcPhrase, int $srcId, int $destId, string $translated): string
     {
-        $phrase = Phrase::where('hash', $hash)->where('language_id', $srcId)->orderBy('id')->first();
+        // Another request may have stored the same phrase in the meantime, so never overwrite a translation
+        $phrase = Phrase::unguarded(fn () => Phrase::firstOrCreate(
+            ['hash' => $hash, 'language_id' => $srcId],
+            ['value' => $srcPhrase]
+        ));
+        $translation = Translation::unguarded(fn () => Translation::firstOrCreate(
+            ['phrase_id' => $phrase->id, 'language_id' => $destId],
+            ['value' => $translated]
+        ));
 
-        if ($phrase === null) {
-            $phrase = new Phrase();
-            $phrase->language_id = $srcId;
-            $phrase->hash = $hash;
-            $phrase->value = $srcPhrase;
-            $phrase->save();
+        if ($translation->value === null) {
+            $translation->value = $translated;
+            $translation->save();
         }
 
-        $translation = $phrase->translations()->where('language_id', $destId)->orderBy('id')->first() ?? new Translation();
-        $translation->language_id = $destId;
-        $translation->phrase_id = $phrase->id;
-        $translation->value = $translated;
-        $translation->save();
-
         LogController::log('notice', 1, "Translation (ID: {$translation->id}) stored for phrase (ID: {$phrase->id}).");
+
+        return $translation->value;
     }
 }

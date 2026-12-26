@@ -29,6 +29,7 @@ _Write your Blade templates in English, serve every visitor in their own languag
 - [Auto-Translation (`@transl8auto`)](#auto-translation-transl8auto)
 - [Language Preference API Routes](#language-preference-api-routes)
 - [SetLocale Middleware](#setlocale-middleware)
+- [Translation Editor](#translation-editor)
 - [Using the Helper Directly](#using-the-helper-directly)
 - [Upgrading to v2.6](#upgrading-to-v26)
 - [Upgrading to v2.5](#upgrading-to-v25)
@@ -417,6 +418,63 @@ Route::middleware(['web', 'dom-translate.locale'])->group(function () {
 
 ---
 
+## Translation Editor
+
+A page where selected people can search for a phrase or translation, and correct it. Corrections are shown on the site immediately, and the automatic translation can always be restored.
+
+The editor is **disabled by default**. Run `php artisan migrate`, choose one of the access modes below, and open `/translations-admin` (change the address with `DOM_TRANSLATE_ADMIN_PATH`). It requires `DOM_TRANSLATE_USE_DATABASE=true`.
+
+### Who has access?
+
+Exactly one mode is active. The settings of the other modes are ignored, and settings that are missing, empty or misspelled admit nobody.
+
+**1. `users`: specific users of your site** _(default)_
+
+```env
+DOM_TRANSLATE_ADMIN_ENABLED=true
+DOM_TRANSLATE_ADMIN_ACCESS=users
+DOM_TRANSLATE_ADMIN_USER_IDS=1,42
+```
+
+You can also, or instead, set `DOM_TRANSLATE_ADMIN_USER_EMAILS`. Ids are the safest choice. Email addresses only count if they are verified (`hasVerifiedEmail()` on your user model), as anyone could otherwise register with a listed address.
+
+**2. `gate`: a Laravel gate or permission**
+
+```env
+DOM_TRANSLATE_ADMIN_ENABLED=true
+DOM_TRANSLATE_ADMIN_ACCESS=gate
+DOM_TRANSLATE_ADMIN_GATE=manage-translations
+```
+
+```php
+// AppServiceProvider::boot()
+Gate::define('manage-translations', fn (User $user) => $user->is_admin);
+```
+
+Permissions of packages that register them with Laravel's gate, such as `spatie/laravel-permission`, work by name.
+
+**3. `password`: one username and password, for sites without user accounts**
+
+```bash
+php artisan dom-translate:admin-password
+```
+
+Copy the printed lines to your `.env`, including the single quotes around the hash. Plain text passwords are refused. Login attempts are limited, and changing the password logs everyone out. Only use this mode over HTTPS.
+
+> **Separate logins for customers and staff?** Set `DOM_TRANSLATE_ADMIN_GUARD` to the guard of your staff. Customer 1 and staff member 1 are different people with the same id!
+
+> Do you use `config:cache` or `route:cache`? Run these again after each change, also when you remove someone's access.
+
+### What can be corrected?
+
+- The HTML tags of a correction must be the same as in the original phrase (or its automatic translation), as translations are printed unescaped.
+- Other special characters, such as quotes, are stored as HTML entities. If you print a translation with `{{ }}` instead of a directive, these are visible as `&#39;`; Google's own translations have the same effect.
+- With `DOM_TRANSLATE_USE_SESSION=true`, corrections reach visitors through your application cache. If your site runs on several servers, use a cache that they share (Redis, database).
+
+To change the look of the page, publish it with `php artisan vendor:publish --tag="dom-translate-views"`.
+
+---
+
 ## Using the Helper Directly
 
 `TranslateHelper` and `PhraseHelper` are also available for use in controllers, jobs, or anywhere outside Blade:
@@ -442,13 +500,18 @@ return TranslateHelper::setLanguage('de');
 
 ## Upgrading to v2.6
 
-There are no migrations or config changes to make, and existing translations are kept. After updating, clear the compiled views so that the corrected directives are used:
+Back up your database, and then run the new migration. Clear the compiled views as well, so that the corrected directives are used:
 
 ```bash
+php artisan migrate
 php artisan view:clear
 ```
 
-Some output may change, because of bugs that were fixed:
+The migration prepares the tables for the [translation editor](#translation-editor). It also merges phrases and translations that were stored more than once by simultaneous requests, and prevents new duplicates. The translation that is currently shown on your site is the one that is kept.
+
+A phrase can now have only one translation per language. Your own code gets a `UniqueConstraintViolationException` if it adds a second one, i.e. with `Phrase::addTranslation()`.
+
+No config changes are needed. Some output may change, because of bugs that were fixed:
 
 1. **`@transl8("phrase", "de")` now translates to German.** The language arguments were ignored, and `DOM_TRANSLATE_LANG_DEST` was always used.
 2. **`@transl8("Hello, world")` now works.** Phrases with a comma were cut off at the first comma.
