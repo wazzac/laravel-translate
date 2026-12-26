@@ -6,7 +6,7 @@
 - **Translation editor:** a page to search for translations, correct them, and restore the automatic ones. Disabled by default. Access is limited to listed users, a Laravel gate, or a username and password. See the README.
 - **`dom-translate:admin-password` command** to generate the settings of the password login.
 - **Laravel 13 and Guzzle 8 support**, next to Laravel 12 and Guzzle 7.
-- **API timeouts:** `DOM_TRANSLATE_HTTP_TIMEOUT` (10s) and `DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT` (5s). Requests had no timeout, so a provider outage could hang page renders.
+- **API timeouts:** `DOM_TRANSLATE_HTTP_TIMEOUT` (10s) and `DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT` (5s). Requests had no timeout, so a provider outage could hang page renders. If the API cannot be reached, it is not called again for the rest of that request (at most 30 seconds).
 - **Tests** for the full translation flow, all Blade directives and both API providers. None of them need an API key.
 
 ### Changed

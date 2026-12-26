@@ -2,6 +2,7 @@
 
 namespace Wazza\DomTranslate\Controllers;
 
+use GuzzleHttp\Exception\TransferException;
 use Illuminate\Support\Facades\App;
 use Wazza\DomTranslate\Contracts\CloudTranslateInterface;
 use Wazza\DomTranslate\Helpers\PhraseHelper;
@@ -13,6 +14,15 @@ use Exception;
 
 class TranslateController extends BaseController
 {
+    /** Seconds to leave the API alone after it could not be reached. */
+    private const API_PAUSE = 30;
+
+    /**
+     * Time until which the API is not called. Without this, every new phrase on a page would wait
+     * for its own timeout during an outage. Applies to the current request or queued job only.
+     */
+    private float $apiPausedUntil = 0;
+
     /**
      * Translations already resolved during this request, keyed by hash and language codes.
      * The controller is registered as a scoped binding, so this never outlives a request or queued job.
@@ -106,8 +116,18 @@ class TranslateController extends BaseController
                     $destId = $this->languageId($destCode);
                 }
 
+                if (microtime(true) < $this->apiPausedUntil) {
+                    return $srcPhrase;
+                }
+
                 LogController::log('notice', 1, 'Translation not stored yet. Calling the API provider - ' . config('dom_translate.api.provider'));
-                $translated = App::make(CloudTranslateInterface::class)->cloudTranslate($srcPhrase, $destCode, $srcCode);
+                try {
+                    $translated = App::make(CloudTranslateInterface::class)->cloudTranslate($srcPhrase, $destCode, $srcCode);
+                } catch (TransferException $e) {
+                    // no (complete) response, i.e. a timeout: the next phrase would most likely fail as well
+                    $this->apiPausedUntil = microtime(true) + self::API_PAUSE;
+                    throw $e;
+                }
 
                 if ($useDatabase) {
                     $translated = $this->storeTranslation($srcHash, $srcPhrase, $srcId, $destId, $translated);

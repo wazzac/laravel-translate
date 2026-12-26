@@ -290,6 +290,17 @@ class AdminTest extends TestCase
     }
 
     #[Test]
+    public function unknown_translations_are_not_found(): void
+    {
+        $this->actAsEditor();
+
+        foreach (['999999', str_repeat('9', 25)] as $id) {
+            $this->post(self::URL . "/{$id}", ['value' => 'x'])->assertNotFound();
+            $this->post(self::URL . "/{$id}/restore")->assertNotFound();
+        }
+    }
+
+    #[Test]
     public function saving_without_a_change_does_not_mark_it_as_corrected(): void
     {
         $this->actAsEditor();

@@ -2,6 +2,8 @@
 
 namespace Wazza\DomTranslate\Tests\Feature;
 
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -28,10 +30,14 @@ class TranslateFlowTest extends TestCase
         $this->cloud = new class implements CloudTranslateInterface {
             public array $calls = [];
             public bool $fail = false;
+            public bool $unreachable = false;
 
             public function cloudTranslate(?string $phrase = null, ?string $langdest = null, ?string $langsrc = null): string
             {
                 $this->calls[] = [$phrase, $langdest, $langsrc];
+                if ($this->unreachable) {
+                    throw new ConnectException('Timeout', new Request('POST', 'https://api.test'));
+                }
                 if ($this->fail) {
                     throw new \Exception('API down');
                 }
@@ -122,6 +128,25 @@ class TranslateFlowTest extends TestCase
         $this->cloud->fail = false;
         $this->assertSame('[de] Hello', $this->translate('Hello', 'de'));
         $this->assertSame(1, Phrase::count());
+    }
+
+    #[Test]
+    public function an_unreachable_api_is_only_waited_for_once_per_request(): void
+    {
+        $this->translate('Stored', 'de');
+        $this->newRequest();
+        $this->cloud->calls = [];
+        $this->cloud->unreachable = true;
+
+        foreach (['One', 'Two', 'Three'] as $phrase) {
+            $this->assertSame($phrase, $this->translate($phrase, 'de'));
+        }
+        $this->assertCount(1, $this->cloud->calls);
+        $this->assertSame('[de] Stored', $this->translate('Stored', 'de'));
+
+        $this->cloud->unreachable = false;
+        $this->newRequest();
+        $this->assertSame('[de] One', $this->translate('One', 'de'));
     }
 
     #[Test]

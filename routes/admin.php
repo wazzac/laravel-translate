@@ -28,7 +28,8 @@ Route::group([
 
     Route::middleware(AuthorizeAdmin::class)->group(function () {
         Route::get('/', [AdminTranslationController::class, 'index'])->name('index');
-        Route::post('/{id}', [AdminTranslationController::class, 'update'])->whereNumber('id')->name('update');
-        Route::post('/{id}/restore', [AdminTranslationController::class, 'restore'])->whereNumber('id')->name('restore');
+        // at most 18 digits, as a longer number does not fit in an integer
+        Route::post('/{id}', [AdminTranslationController::class, 'update'])->where('id', '[0-9]{1,18}')->name('update');
+        Route::post('/{id}/restore', [AdminTranslationController::class, 'restore'])->where('id', '[0-9]{1,18}')->name('restore');
     });
 });
