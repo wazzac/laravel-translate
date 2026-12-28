@@ -5,7 +5,7 @@
     <img alt="PHP" src="https://img.shields.io/badge/PHP-8.2%2B-blue?logo=php">
     <a href="https://github.com/wazzac/laravel-translate/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/wazzac/laravel-translate"></a>
     <a href="https://github.com/wazzac/laravel-translate/issues"><img alt="Issues" src="https://img.shields.io/github/issues/wazzac/laravel-translate"></a>
-    <a href="https://coff.ee/wazzac"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-☕-yellow?style=flat&logo=buy-me-a-coffee"></a>
+    <a href="https://buymeacoffee.com/wazzac"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy%20me%20a%20coffee-☕-yellow?style=flat&logo=buy-me-a-coffee"></a>
 </p>
 
 # Laravel Translate Package
