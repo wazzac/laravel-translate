@@ -52,7 +52,18 @@ Three database tables (`domt_languages`, `domt_phrases`, `domt_translations`) po
 >
 > No lookup is made at all when the source and destination language are the same.
 
-New phrases are translated one by one while the page renders, so the first visit to a page in a new language is slow. See [Translating in Advance](#translating-in-advance) to avoid this.
+### The first visit is slower
+
+The first time a phrase is shown in a language, it has to be translated by the cloud API while the page renders. Each new phrase takes its own API call, one after another, so **the very first visit to a page in a new language can be slow**, especially if the page has many phrases.
+
+This happens only once per phrase and language. The translation is then stored in the database, and every later visit, by any visitor, is much quicker. For example, a page with many new phrases took 30 seconds on its first visit in Swedish, and 0.5 seconds on the second.
+
+To spare your visitors the slow first visit:
+
+- **Translate in advance (recommended):** run `php artisan dom-translate:warm fr sv` when you add a language, or after a deploy. See [Translating in Advance](#translating-in-advance).
+- **Limit the waiting time:** set `DOM_TRANSLATE_API_TIME_LIMIT` to show the remaining new phrases in the source language, and translate them on later visits.
+
+> This requires `DOM_TRANSLATE_USE_DATABASE=true` _(default)_. Without the database, translations are not shared between visitors, and the API is called far more often.
 
 ---
 
@@ -595,6 +606,10 @@ If you are upgrading from v2.4.x:
 ---
 
 ## Troubleshooting
+
+### The first page load in a new language is very slow
+
+This is expected: new phrases are translated by the cloud API once, and served from the database after that. See [The first visit is slower](#the-first-visit-is-slower) for how to avoid it.
 
 ### `E_STRICT` deprecation warnings during `composer install`
 
