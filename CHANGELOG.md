@@ -1,5 +1,19 @@
 # Release Notes
 
+## v2.6.1 `2026-12-31`
+
+### Added
+- **`dom-translate:warm` command**, i.e. `php artisan dom-translate:warm fr sv`. Translates every stored phrase that has no translation yet in the given languages, with up to 100 phrases per API call. Run it after a deploy or when you add a language, so that visitors do not have to wait for the API. Existing and corrected translations are never overwritten.
+- **`DOM_TRANSLATE_API_TIME_LIMIT`:** the maximum number of seconds that one request may spend on API calls. The remaining new phrases are shown in the source language, and translated by later requests. Default: 0 (no limit).
+- **`CloudTranslateBatchInterface`** for providers that can translate several phrases with one request. Google and Bing both implement it. Custom providers that only implement `CloudTranslateInterface` keep working.
+- **`CloudTranslateException`**, thrown by both providers if the API answers with an error. Its code is the HTTP status code.
+
+### Fixed
+- **Every new phrase made its own failing API call if the API answered with an error**, on every page view. After a 401, 403, 429 or 5xx, the API is no longer called for the rest of that request (at most 30 seconds). After a 401 or 403, other requests do not call it for 5 minutes either, unless the provider settings (such as the API key) change.
+- **API errors were logged without their cause.** The log now contains the error message of the API, once per pause. The API key is removed from it.
+
+---
+
 ## v2.6.0 `2026-12-26`
 
 ### Added

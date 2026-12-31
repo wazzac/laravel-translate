@@ -6,6 +6,7 @@ use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Support\ServiceProvider as BaseServiceProvider;
 use Illuminate\Support\Facades\Blade;
 use Wazza\DomTranslate\Console\AdminPasswordCommand;
+use Wazza\DomTranslate\Console\WarmCommand;
 use Wazza\DomTranslate\Contracts\CloudTranslateInterface;
 use Wazza\DomTranslate\Helpers\TranslateHelper;
 use Wazza\DomTranslate\Controllers\TranslateController;
@@ -53,7 +54,7 @@ class DomTranslateServiceProvider extends BaseServiceProvider
         }
 
         if ($this->app->runningInConsole()) {
-            $this->commands([AdminPasswordCommand::class]);
+            $this->commands([AdminPasswordCommand::class, WarmCommand::class]);
         }
 
         // Register the SetLocale middleware if enabled in config

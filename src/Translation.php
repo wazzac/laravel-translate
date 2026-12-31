@@ -41,6 +41,27 @@ class Translation extends Model
     ];
 
     /**
+     * Store an automatic translation, unless there already is one. Another request may have stored it
+     * in the meantime, or somebody may have corrected it, so an existing translation is never overwritten.
+     *
+     * @return self the stored translation
+     */
+    public static function storeAutomatic(int $phraseId, int $languageId, string $value): self
+    {
+        $translation = static::unguarded(fn () => static::firstOrCreate(
+            ['phrase_id' => $phraseId, 'language_id' => $languageId],
+            ['value' => $value]
+        ));
+
+        if ($translation->value === null) {
+            static::query()->whereKey($translation->id)->whereNull('value')->update(['value' => $value]);
+            $translation->refresh();
+        }
+
+        return $translation;
+    }
+
+    /**
      * The Language for the given Translation.
      */
     public function language(): BelongsTo

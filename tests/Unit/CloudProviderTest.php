@@ -99,6 +99,48 @@ class CloudProviderTest extends TestCase
     }
 
     #[Test]
+    public function several_phrases_are_sent_in_one_request(): void
+    {
+        config(['dom_translate.api.google.key' => 'secret-key', 'dom_translate.api.bing.key' => 'secret-key']);
+        $phrases = [7 => 'One', 9 => 'Two'];
+
+        $google = json_encode(['data' => ['translations' => [['translatedText' => 'Eins'], ['translatedText' => 'Zwei']]]]);
+        $this->assertSame(
+            [7 => 'Eins', 9 => 'Zwei'],
+            (new GoogleTranslate($this->client(new Response(200, [], $google))))->cloudTranslateBatch($phrases, 'de', 'en')
+        );
+        $bing = json_encode([['translations' => [['text' => 'Eins']]], ['translations' => [['text' => 'Zwei']]]]);
+        $this->assertSame(
+            [7 => 'Eins', 9 => 'Zwei'],
+            (new BingTranslate($this->client(new Response(200, [], $bing))))->cloudTranslateBatch($phrases, 'de', 'en')
+        );
+
+        $this->assertCount(2, $this->history);
+        $this->assertSame(['One', 'Two'], json_decode((string) $this->history[0]['request']->getBody(), true)['q']);
+        $this->assertSame([['Text' => 'One'], ['Text' => 'Two']], json_decode((string) $this->history[1]['request']->getBody(), true));
+    }
+
+    #[Test]
+    public function an_incomplete_batch_is_refused(): void
+    {
+        // the translations could otherwise be stored with the wrong phrases
+        config(['dom_translate.api.google.key' => 'secret-key', 'dom_translate.api.bing.key' => 'secret-key']);
+        $bodies = [
+            GoogleTranslate::class => ['data' => ['translations' => [['translatedText' => 'Eins']]]],
+            BingTranslate::class => [['translations' => [['text' => 'Eins']]]],
+        ];
+
+        foreach ($bodies as $class => $body) {
+            try {
+                (new $class($this->client(new Response(200, [], json_encode($body)))))->cloudTranslateBatch(['One', 'Two'], 'de', 'en');
+                $this->fail('Expected an exception.');
+            } catch (Exception $e) {
+                $this->assertStringContainsString('No translation returned', $e->getMessage());
+            }
+        }
+    }
+
+    #[Test]
     public function the_configured_provider_is_resolved_from_the_container(): void
     {
         config(['dom_translate.api.provider' => 'bing']);

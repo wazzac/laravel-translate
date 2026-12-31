@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Wazza\DomTranslate\Database\Factories\LanguageFactory;
+use Wazza\DomTranslate\Helpers\PhraseHelper;
 
 class Language extends Model
 {
@@ -30,6 +31,14 @@ class Language extends Model
     protected $fillable = [
         'code', 'name'
     ];
+
+    /**
+     * Find a Language by its (normalised) code.
+     */
+    public static function findByCode(string $code): ?self
+    {
+        return static::query()->whereIn('code', PhraseHelper::languageCodeVariants($code))->first();
+    }
 
     /**
      * All Phrases for a given Language.

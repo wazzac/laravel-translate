@@ -29,8 +29,10 @@ _Write your Blade templates in English, serve every visitor in their own languag
 - [Auto-Translation (`@transl8auto`)](#auto-translation-transl8auto)
 - [Language Preference API Routes](#language-preference-api-routes)
 - [SetLocale Middleware](#setlocale-middleware)
+- [Translating in Advance](#translating-in-advance)
 - [Translation Editor](#translation-editor)
 - [Using the Helper Directly](#using-the-helper-directly)
+- [Upgrading to v2.6.1](#upgrading-to-v261)
 - [Upgrading to v2.6](#upgrading-to-v26)
 - [Upgrading to v2.5](#upgrading-to-v25)
 - [Troubleshooting](#troubleshooting)
@@ -49,6 +51,19 @@ Three database tables (`domt_languages`, `domt_phrases`, `domt_translations`) po
 > Within a single request, a repeated phrase is only looked up once. Each _different_ phrase on a page takes one session or database lookup per request; the cloud API is only called the first time a phrase is seen in a language.
 >
 > No lookup is made at all when the source and destination language are the same.
+
+### The first visit is slower
+
+The first time a phrase is shown in a language, it has to be translated by the cloud API while the page renders. Each new phrase takes its own API call, one after another, so **the very first visit to a page in a new language can be slow**, especially if the page has many phrases.
+
+This happens only once per phrase and language. The translation is then stored in the database, and every later visit, by any visitor, is much quicker. For example, a page with many new phrases took 30 seconds on its first visit in Swedish, and 0.5 seconds on the second.
+
+To spare your visitors the slow first visit:
+
+- **Translate in advance (recommended):** run `php artisan dom-translate:warm fr sv` when you add a language, or after a deploy. See [Translating in Advance](#translating-in-advance).
+- **Limit the waiting time:** set `DOM_TRANSLATE_API_TIME_LIMIT` to show the remaining new phrases in the source language, and translate them on later visits.
+
+> This requires `DOM_TRANSLATE_USE_DATABASE=true` _(default)_. Without the database, translations are not shared between visitors, and the API is called far more often.
 
 ---
 
@@ -112,6 +127,7 @@ DOM_TRANSLATE_BING_KEY=                 # Azure Cognitive Services subscription 
 DOM_TRANSLATE_BING_REGION=              # Azure region (required for regional/multi-service resources)
 DOM_TRANSLATE_HTTP_TIMEOUT=10           # Max. seconds an API request may take
 DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT=5    # Max. seconds to wait for the API connection
+DOM_TRANSLATE_API_TIME_LIMIT=0          # Max. seconds one request may spend on API calls (0 = no limit)
 
 # Languages
 DOM_TRANSLATE_LANG_SRC=en              # Default source language (ISO 639-1)
@@ -185,6 +201,24 @@ curl -X POST \
 The language codes in `domt_languages` are Google's. Those that Azure names differently (`zh-CN`, `zh-TW`, `iw`, `tl`, `no`, `sr`) are converted automatically.
 
 **Free tier:** 2,000,000 characters/month (F0 tier).
+
+---
+
+### When the API returns an error
+
+Phrases that are already stored are not affected. New phrases are shown in the source language, and the API is left alone for a while:
+
+| Error | No API calls for |
+|---|---|
+| No connection or timeout, `429`, `5xx` | The rest of the request (at most 30 seconds) |
+| `401`, `403` (key or subscription refused) | 5 minutes, for all requests |
+| `400` | No pause, as a single phrase can cause it |
+
+The API's error message is logged once per pause. The 5 minutes are kept in your application cache. They end early if you change the provider's settings, such as its key, or if `dom-translate:warm` translates a phrase.
+
+### Custom providers
+
+Implement `CloudTranslateInterface`, and add your class to `api` in the config file. Implement `CloudTranslateBatchInterface` instead if the API accepts several phrases per request. Throw a `CloudTranslateException` with the HTTP status code to get the pauses above.
 
 ---
 
@@ -418,6 +452,30 @@ Route::middleware(['web', 'dom-translate.locale'])->group(function () {
 
 ---
 
+## Translating in Advance
+
+```bash
+php artisan dom-translate:warm fr sv
+```
+
+This translates all phrases in `domt_phrases` that have no translation yet in French and Swedish. Phrases are sent in batches of up to 100 (or 5,000 characters), so it takes far fewer API calls than page views would. Run it when you add a language, or after a deploy.
+
+- Existing translations are never overwritten, including those that were corrected in the [translation editor](#translation-editor). If nothing is missing, no API calls are made.
+- The command only knows phrases that were translated before, in any language. To include the phrases of a new page, first visit it in one language.
+- If the API refuses or cannot be reached, the command stops. Everything translated so far is stored; run it again to continue.
+- The exit code is not 0 if some phrases were not translated. Use `|| true` if this should not stop your deploy script.
+- Your provider charges for the translated characters as usual.
+
+To also keep page views fast for phrases that are still new, limit the time that each request may spend on API calls:
+
+```env
+DOM_TRANSLATE_API_TIME_LIMIT=3
+```
+
+Once the limit is reached, the remaining new phrases are shown in the source language, and translated by later requests. Do not use this if you cache whole pages, as a partly translated page could be cached. The time is checked before each call, so the last call can exceed it. The limit also applies to `translate()` calls in your own commands and queued jobs.
+
+---
+
 ## Translation Editor
 
 A page where selected people can search for a phrase or translation, and correct it. Corrections are shown on the site immediately, and the automatic translation can always be restored.
@@ -498,6 +556,12 @@ return TranslateHelper::setLanguage('de');
 
 ---
 
+## Upgrading to v2.6.1
+
+There are no new migrations, and no config changes are needed. If you use `config:cache`, run it again.
+
+---
+
 ## Upgrading to v2.6
 
 Back up your database, and then run the new migration. Clear the compiled views as well, so that the corrected directives are used:
@@ -543,6 +607,10 @@ If you are upgrading from v2.4.x:
 
 ## Troubleshooting
 
+### The first page load in a new language is very slow
+
+This is expected: new phrases are translated by the cloud API once, and served from the database after that. See [The first visit is slower](#the-first-visit-is-slower) for how to avoid it.
+
 ### `E_STRICT` deprecation warnings during `composer install`
 
 ```
@@ -560,9 +628,10 @@ sudo apt-get install --only-upgrade composer
 ### Translations not showing / returning original phrase
 
 1. Check your API key is set: `DOM_TRANSLATE_GOOGLE_KEY` or `DOM_TRANSLATE_BING_KEY`.
-2. Check `DOM_TRANSLATE_LOG_LEVEL=3` and review Laravel's log for API errors.
-3. Ensure the destination language code (`DOM_TRANSLATE_LANG_DEST`) exists in the `domt_languages` table.
-4. Clear config and view cache:
+2. Review Laravel's log for API errors (`DOM_TRANSLATE_LOG_LEVEL` must be at least 1). The API's own message explains the cause.
+3. Did you fix a `401` or `403` at Google or Azure, without changing your `.env`? New phrases are translated again after 5 minutes at most, see [When the API returns an error](#when-the-api-returns-an-error).
+4. Ensure the destination language code (`DOM_TRANSLATE_LANG_DEST`) exists in the `domt_languages` table.
+5. Clear config and view cache:
    ```bash
    php artisan config:clear
    php artisan view:clear

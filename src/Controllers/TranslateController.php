@@ -2,26 +2,24 @@
 
 namespace Wazza\DomTranslate\Controllers;
 
-use GuzzleHttp\Exception\TransferException;
 use Illuminate\Support\Facades\App;
 use Wazza\DomTranslate\Contracts\CloudTranslateInterface;
 use Wazza\DomTranslate\Helpers\PhraseHelper;
 use Wazza\DomTranslate\Language;
 use Wazza\DomTranslate\Phrase;
+use Wazza\DomTranslate\Support\ApiPause;
 use Wazza\DomTranslate\Support\SessionCache;
 use Wazza\DomTranslate\Translation;
 use Exception;
 
 class TranslateController extends BaseController
 {
-    /** Seconds to leave the API alone after it could not be reached. */
-    private const API_PAUSE = 30;
+    /** Seconds spent on API calls during this request. */
+    private float $apiSeconds = 0;
 
-    /**
-     * Time until which the API is not called. Without this, every new phrase on a page would wait
-     * for its own timeout during an outage. Applies to the current request or queued job only.
-     */
-    private float $apiPausedUntil = 0;
+    private bool $apiLimitLogged = false;
+
+    private ApiPause $apiPause;
 
     /**
      * Translations already resolved during this request, keyed by hash and language codes.
@@ -43,6 +41,7 @@ class TranslateController extends BaseController
     public function __construct()
     {
         $this->session = new SessionCache();
+        $this->apiPause = new ApiPause();
     }
 
     /**
@@ -116,17 +115,21 @@ class TranslateController extends BaseController
                     $destId = $this->languageId($destCode);
                 }
 
-                if (microtime(true) < $this->apiPausedUntil) {
+                if ($this->apiPause->isActive() || $this->apiTimeIsUp()) {
                     return $srcPhrase;
                 }
 
                 LogController::log('notice', 1, 'Translation not stored yet. Calling the API provider - ' . config('dom_translate.api.provider'));
+                $start = microtime(true);
                 try {
                     $translated = App::make(CloudTranslateInterface::class)->cloudTranslate($srcPhrase, $destCode, $srcCode);
-                } catch (TransferException $e) {
-                    // no (complete) response, i.e. a timeout: the next phrase would most likely fail as well
-                    $this->apiPausedUntil = microtime(true) + self::API_PAUSE;
+                } catch (Exception $e) {
+                    if (ApiPause::isNeededFor($e)) {
+                        $this->apiPause->start($e);
+                    }
                     throw $e;
+                } finally {
+                    $this->apiSeconds += microtime(true) - $start;
                 }
 
                 if ($useDatabase) {
@@ -155,6 +158,26 @@ class TranslateController extends BaseController
     }
 
     /**
+     * Whether this request has spent its time on API calls (`dom_translate.api_time_limit`).
+     * The remaining phrases are translated by later requests.
+     */
+    private function apiTimeIsUp(): bool
+    {
+        $limit = (float) config('dom_translate.api_time_limit', 0);
+
+        if ($limit <= 0 || $this->apiSeconds < $limit) {
+            return false;
+        }
+
+        if (!$this->apiLimitLogged) {
+            $this->apiLimitLogged = true;
+            LogController::log('notice', 1, "API time limit ({$limit}s) reached. The remaining new phrases are translated by later requests.");
+        }
+
+        return true;
+    }
+
+    /**
      * Find a stored translation with a single query, driven by the indexed phrase hash.
      */
     private function findStoredTranslation(string $hash, string $srcCode, string $destCode): ?string
@@ -164,8 +187,8 @@ class TranslateController extends BaseController
             ->join('domt_languages as src_language', 'src_language.id', '=', 'domt_phrases.language_id')
             ->join('domt_languages as dest_language', 'dest_language.id', '=', 'domt_translations.language_id')
             ->where('domt_phrases.hash', $hash)
-            ->whereIn('src_language.code', $this->codeVariants($srcCode))
-            ->whereIn('dest_language.code', $this->codeVariants($destCode))
+            ->whereIn('src_language.code', PhraseHelper::languageCodeVariants($srcCode))
+            ->whereIn('dest_language.code', PhraseHelper::languageCodeVariants($destCode))
             ->whereNotNull('domt_translations.value')
             ->orderBy('domt_translations.id')
             ->value('domt_translations.value');
@@ -179,21 +202,11 @@ class TranslateController extends BaseController
     private function languageId(string $code): int
     {
         if (!array_key_exists($code, $this->languageIds)) {
-            $this->languageIds[$code] = Language::whereIn('code', $this->codeVariants($code))->value('id');
+            $this->languageIds[$code] = Language::findByCode($code)?->id;
         }
 
         return $this->languageIds[$code]
             ?? throw new Exception("Language (code: {$code}) does not exist in the domt_languages table.");
-    }
-
-    /**
-     * Not every database compares strings case-insensitively, so match both zh-CN and zh-cn.
-     *
-     * @return array<int, string>
-     */
-    private function codeVariants(string $code): array
-    {
-        return array_values(array_unique([$code, strtolower($code)]));
     }
 
     /**
@@ -203,20 +216,11 @@ class TranslateController extends BaseController
      */
     private function storeTranslation(string $hash, string $srcPhrase, int $srcId, int $destId, string $translated): string
     {
-        // Another request may have stored the same phrase in the meantime, so never overwrite a translation
         $phrase = Phrase::unguarded(fn () => Phrase::firstOrCreate(
             ['hash' => $hash, 'language_id' => $srcId],
             ['value' => $srcPhrase]
         ));
-        $translation = Translation::unguarded(fn () => Translation::firstOrCreate(
-            ['phrase_id' => $phrase->id, 'language_id' => $destId],
-            ['value' => $translated]
-        ));
-
-        if ($translation->value === null) {
-            $translation->value = $translated;
-            $translation->save();
-        }
+        $translation = Translation::storeAutomatic($phrase->id, $destId, $translated);
 
         LogController::log('notice', 1, "Translation (ID: {$translation->id}) stored for phrase (ID: {$phrase->id}).");
 
