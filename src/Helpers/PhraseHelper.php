@@ -91,4 +91,15 @@ class PhraseHelper
 
         return implode('-', $parts);
     }
+
+    /**
+     * Not every database compares strings case-insensitively, so match both zh-CN and zh-cn.
+     *
+     * @param string $code
+     * @return array<int, string>
+     */
+    public static function languageCodeVariants(string $code): array
+    {
+        return array_values(array_unique([$code, strtolower($code)]));
+    }
 }

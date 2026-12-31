@@ -49,6 +49,12 @@ return [
         'connect_timeout' => env('DOM_TRANSLATE_HTTP_CONNECT_TIMEOUT', 5),
     ],
 
+    // Maximum time (in seconds) that one request may spend on API calls for new phrases (0 = no limit).
+    // Once it is reached, the remaining new phrases are shown in the source language, and translated by later requests.
+    // The time is checked before each call, so the last call can still exceed it.
+    // ------------------------------------------------------------
+    'api_time_limit' => env('DOM_TRANSLATE_API_TIME_LIMIT', 0),
+
     // Below details will be used to hash a given phrase for quick loading (via index)
     // IMPORTANT: Do not change these once translations are stored. Existing phrases would no longer be found,
     // and everything would be translated (and billed) again. `algo` must be supported by hash_hmac().

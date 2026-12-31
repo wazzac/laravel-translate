@@ -3,11 +3,12 @@
 namespace Wazza\DomTranslate\Controllers\ApiTranslate;
 
 use GuzzleHttp\Client;
-use Wazza\DomTranslate\Contracts\CloudTranslateInterface;
+use Wazza\DomTranslate\Contracts\CloudTranslateBatchInterface;
 use Wazza\DomTranslate\Controllers\LogController;
+use Wazza\DomTranslate\Exceptions\CloudTranslateException;
 use Exception;
 
-class GoogleTranslate implements CloudTranslateInterface
+class GoogleTranslate implements CloudTranslateBatchInterface
 {
     protected array $defaultProvider;
 
@@ -32,6 +33,34 @@ class GoogleTranslate implements CloudTranslateInterface
      */
     public function cloudTranslate(?string $phrase = null, ?string $langdest = null, ?string $langsrc = null): string
     {
+        return $this->request($phrase, $langdest, $langsrc)[0];
+    }
+
+    /**
+     * Translate several phrases with one API request.
+     *
+     * @param array<int|string, string> $phrases The phrases to translate.
+     * @param string|null $langdest Destination language code (ISO-639-1).
+     * @param string|null $langsrc  Source language code (ISO-639-1).
+     * @return array<int|string, string> The translations, with the same keys as the phrases.
+     * @throws Exception
+     */
+    public function cloudTranslateBatch(array $phrases, ?string $langdest = null, ?string $langsrc = null): array
+    {
+        if ($phrases === []) {
+            return [];
+        }
+
+        return array_combine(array_keys($phrases), $this->request(array_values($phrases), $langdest, $langsrc));
+    }
+
+    /**
+     * @param string|array<int, string>|null $phrases One or more phrases.
+     * @return array<int, string> The translations, in the order of the phrases.
+     * @throws Exception
+     */
+    private function request(string|array|null $phrases, ?string $langdest, ?string $langsrc): array
+    {
         LogController::log('notice', 2, '[Google] Translate API request initiated.');
 
         if (empty($this->defaultProvider['key'])) {
@@ -54,24 +83,26 @@ class GoogleTranslate implements CloudTranslateInterface
                 'json' => [
                     'target' => $langdest,
                     'source' => $langsrc,
-                    'q'      => $phrase,
+                    'q'      => $phrases,
                 ],
             ]
         );
 
         if ($response->getStatusCode() !== 200) {
-            throw new Exception('[Google] API error: ' . $response->getStatusCode() . ' ' . $response->getReasonPhrase());
+            throw CloudTranslateException::fromResponse('Google', $response, $this->defaultProvider['key']);
         }
 
         $responseBody = json_decode((string) $response->getBody(), true);
         LogController::log('notice', 3, '[Google] API response:', $responseBody ?? []);
 
-        if (!isset($responseBody['data']['translations'][0]['translatedText'])) {
+        $translations = array_column($responseBody['data']['translations'] ?? [], 'translatedText');
+
+        if (count($translations) !== count((array) ($phrases ?? ''))) {
             throw new Exception('No translation returned from the Google API.');
         }
 
         LogController::log('notice', 1, '[Google] Translation located via API.');
 
-        return $responseBody['data']['translations'][0]['translatedText'];
+        return $translations;
     }
 }
